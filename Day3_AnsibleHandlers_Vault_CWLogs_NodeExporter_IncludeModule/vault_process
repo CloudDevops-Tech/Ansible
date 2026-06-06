@@ -1,0 +1,111 @@
+# Ansible Vault Process Documentation
+
+```yaml
+# ==========================================
+# Step 1: Create Vault File
+# ==========================================
+
+# Command:
+# ansible-vault create secret.yaml
+
+# Add the following content:
+
+# ---
+# web_package: httpd
+# web_service: httpd
+
+# Save and exit the editor.
+
+# ==========================================
+# Step 2: Playbook Using Vault Variables
+# ==========================================
+
+---
+- name: First Playbook Using Ansible Vault
+  hosts: all
+  become: yes
+
+  vars_files:
+    - secret.yaml
+
+  tasks:
+    - name: Install HTTPD software
+      yum:
+        name: "{{ web_package }}"
+        state: latest
+
+    - name: Start Web Server
+      service:
+        name: "{{ web_service }}"
+        state: started
+
+# ==========================================
+# Step 3: Run Playbook
+# ==========================================
+
+# Prompt for vault password:
+# ansible-playbook firstbook.yml --ask-vault-pass
+
+# Use vault password file:
+# ansible-playbook firstbook.yml --vault-password-file vault_pass.txt
+
+# ==========================================
+# Vault Operations
+# ==========================================
+
+# View encrypted file:
+# ansible-vault view secret.yaml
+
+# Edit encrypted file:
+# ansible-vault edit secret.yaml
+
+# Decrypt file:
+# ansible-vault decrypt secret.yaml
+
+# Encrypt an existing file:
+# ansible-vault encrypt secret.yaml
+
+# Change vault password:
+# ansible-vault rekey secret.yaml
+
+# ==========================================
+# Example Secret File (secret.yaml)
+# ==========================================
+
+# ---
+# db_user: admin
+# db_password: Redhat@123
+
+# ==========================================
+# Example Playbook Using Sensitive Variables
+# ==========================================
+
+# ---
+# - name: First Playbook
+#   hosts: all
+#   become: yes
+#
+#   vars_files:
+#     - secret.yaml
+#
+#   tasks:
+#     - name: Display username
+#       debug:
+#         msg: "Database User is {{ db_user }}"
+#
+#     - name: Install HTTPD software
+#       yum:
+#         name: httpd
+#         state: latest
+#
+#     - name: Start HTTPD service
+#       service:
+#         name: httpd
+#         state: started
+
+# Run:
+# ansible-playbook firstbook.yml --ask-vault-pass
+
+# This keeps sensitive data encrypted in secret.yaml
+# while allowing the playbook to use the values securely.
+```

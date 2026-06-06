@@ -1,0 +1,539 @@
+# Ansible Dynamic Inventory Using AWS EC2 Plugin
+
+This guide explains how to configure **Ansible Dynamic Inventory** using the **Amazon AWS EC2 Inventory Plugin**.
+
+Instead of manually maintaining inventory files, Ansible automatically discovers EC2 instances based on tags and groups.
+
+---
+
+# Architecture
+
+```text
++-------------------+
+|   Ansible Master  |
++-------------------+
+          |
+          | AWS API (IAM Role)
+          |
++-------------------+
+|      AWS EC2      |
++-------------------+
+          |
+   -------------------
+   |        |        |
+  Dev1    Dev2    Dev3
+```
+
+Ansible dynamically fetches instance information from AWS using the EC2 Inventory Plugin.
+
+---
+
+# Prerequisites
+
+## 1. Launch Ansible Master Node
+
+Create an EC2 instance that will act as the Ansible Controller (Master Node).
+
+### Attach IAM Role
+
+Attach one of the following IAM permissions:
+
+* AmazonEC2FullAccess
+* AdministratorAccess
+
+This allows Ansible to query EC2 instances dynamically.
+
+---
+
+# 2. Create a Target Node
+
+Launch an EC2 instance.
+
+Example:
+
+```text
+Instance Name : dev
+Region        : us-east-1
+```
+
+---
+
+# Install Required Packages
+
+Connect to the Ansible Master Node and install the required software.
+
+```bash
+sudo yum update -y
+
+sudo yum install ansible -y
+
+sudo yum install python3 -y
+
+sudo yum install python3-pip -y
+
+pip3 install boto3
+
+pip3 show boto3
+```
+
+Verify Boto3 installation:
+
+```bash
+pip3 show boto3
+```
+
+Expected output:
+
+```text
+Name: boto3
+Version: x.x.x
+```
+
+---
+
+# Install AWS Collection
+
+Install the AWS Ansible Collection.
+
+```bash
+ansible-galaxy collection install amazon.aws
+```
+
+Verify:
+
+```bash
+ansible-galaxy collection list
+```
+
+---
+
+# Configure SSH Authentication
+
+Generate SSH Key Pair:
+
+```bash
+ssh-keygen
+```
+
+Go to SSH directory:
+
+```bash
+cd ~/.ssh
+```
+
+Display public key:
+
+```bash
+cat id_rsa.pub
+```
+
+Copy the public key.
+
+Paste this public key into the target EC2 instance:
+
+```bash
+~/.ssh/authorized_keys
+```
+
+Test connectivity:
+
+```bash
+ssh ec2-user@<private-ip>
+```
+
+---
+
+# Configure Ansible
+
+Edit the Ansible configuration file:
+
+```bash
+sudo vi /etc/ansible/ansible.cfg
+```
+
+Add:
+
+```ini
+[defaults]
+
+# Enable AWS EC2 Dynamic Inventory Plugin
+enable_plugins = amazon.aws.aws_ec2
+
+# Inventory source file
+inventory = /etc/ansible/aws_ec2.yml
+
+# Disable host key verification
+host_key_checking = False
+```
+
+---
+
+# Dynamic Inventory (Host = All)
+
+Create inventory plugin file.
+
+```bash
+sudo vi /etc/ansible/aws_ec2.yml
+```
+
+Content:
+
+```yaml
+---
+plugin: amazon.aws.aws_ec2
+
+regions:
+  - us-east-1
+
+filters:
+  tag:Name:
+    - dev
+```
+
+## Explanation
+
+```yaml
+plugin: amazon.aws.aws_ec2
+```
+
+Uses AWS EC2 Inventory Plugin.
+
+```yaml
+regions:
+  - us-east-1
+```
+
+Searches for instances in us-east-1.
+
+```yaml
+filters:
+  tag:Name:
+    - dev
+```
+
+Only instances with Name tag = dev are included.
+
+---
+
+# Verify Inventory
+
+Ping all discovered hosts.
+
+```bash
+ansible all -m ping
+```
+
+Expected Output:
+
+```text
+dev | SUCCESS => {
+    "changed": false,
+    "ping": "pong"
+}
+```
+
+---
+
+# View Inventory Graph
+
+Move to Ansible directory:
+
+```bash
+cd /etc/ansible
+```
+
+Display inventory graph:
+
+```bash
+ansible-inventory -i aws_ec2.yml --graph
+```
+
+Example:
+
+```text
+@all:
+  |--@ungrouped:
+  |  |--10.0.1.100
+```
+
+Display inventory list:
+
+```bash
+ansible-inventory -i aws_ec2.yml --list
+```
+
+---
+
+# Sample Playbook
+
+Create:
+
+```bash
+vi deploy.yml
+```
+
+Content:
+
+```yaml
+---
+- name: Install Apache Web Server
+  hosts: all
+  become: yes
+
+  tasks:
+
+    - name: Install httpd package
+      yum:
+        name: httpd
+        state: latest
+
+    - name: Start Apache Service
+      service:
+        name: httpd
+        state: started
+        enabled: yes
+```
+
+Run playbook:
+
+```bash
+ansible-playbook deploy.yml
+```
+
+Verify:
+
+```bash
+systemctl status httpd
+```
+
+or
+
+```bash
+curl localhost
+```
+
+---
+
+# Auto Discovery of New Servers
+
+## Option 1
+
+Launch another EC2 instance.
+
+Use:
+
+```text
+Name Tag = dev
+```
+
+Copy the same SSH public key to the new instance.
+
+Run:
+
+```bash
+ansible-inventory -i aws_ec2.yml --graph
+```
+
+The new instance automatically appears.
+
+---
+
+## Option 2 (Recommended)
+
+Create an AMI from the existing dev server.
+
+Launch new instances using the AMI.
+
+Assign:
+
+```text
+Tag Name = dev
+```
+
+Since the authorized_keys file already exists, no need to copy SSH keys again.
+
+Run:
+
+```bash
+ansible-inventory -i aws_ec2.yml --graph
+```
+
+The new instance is automatically discovered.
+
+---
+
+# Dynamic Inventory Using Groups
+
+Instead of targeting all hosts, we can dynamically create groups.
+
+Edit:
+
+```bash
+sudo vi /etc/ansible/aws_ec2.yml
+```
+
+Replace with:
+
+```yaml
+---
+plugin: amazon.aws.aws_ec2
+
+regions:
+  - us-east-1
+
+keyed_groups:
+
+  # Create group from EC2 Name tag
+  - key: tags.Name
+    prefix: tag_Name_
+    separator: ""
+
+groups:
+
+  # Create custom group "development"
+  development: "'dev' in tags.Name"
+
+filters:
+  tag:Name:
+    - dev
+```
+
+---
+
+# Grouping Explanation
+
+## keyed_groups
+
+```yaml
+keyed_groups:
+  - key: tags.Name
+```
+
+Creates groups based on EC2 Name tag.
+
+Example:
+
+```text
+tag_Name_dev
+```
+
+---
+
+## Custom Group
+
+```yaml
+groups:
+  development: "'dev' in tags.Name"
+```
+
+Creates:
+
+```text
+development
+```
+
+group dynamically.
+
+---
+
+# Verify Groups
+
+Inventory Graph:
+
+```bash
+ansible-inventory -i aws_ec2.yml --graph
+```
+
+Example:
+
+```text
+@all
+ |--@development
+ |   |--10.0.1.100
+ |   |--10.0.1.101
+```
+
+Inventory List:
+
+```bash
+ansible-inventory -i aws_ec2.yml --list
+```
+
+---
+
+# Group-Based Playbook
+
+Create:
+
+```yaml
+---
+- name: Deploy to Development Servers
+  hosts: development
+  become: yes
+
+  tasks:
+
+    - name: Install Apache
+      yum:
+        name: httpd
+        state: latest
+
+    - name: Start Apache
+      service:
+        name: httpd
+        state: started
+```
+
+Run:
+
+```bash
+ansible-playbook deploy.yml
+```
+
+Only servers in the **development** group will be targeted.
+
+---
+
+# Advantages of Dynamic Inventory
+
+* No manual inventory maintenance
+* Automatically discovers new EC2 instances
+* Works using AWS Tags
+* Easy environment separation (Dev, QA, UAT, Prod)
+* Scales efficiently for large infrastructures
+
+---
+
+# Useful Commands
+
+```bash
+ansible-inventory -i aws_ec2.yml --graph
+```
+
+Display inventory hierarchy.
+
+```bash
+ansible-inventory -i aws_ec2.yml --list
+```
+
+Display inventory in JSON format.
+
+```bash
+ansible all -m ping
+```
+
+Connectivity test.
+
+```bash
+ansible-playbook deploy.yml
+```
+
+Run playbook.
+
+```bash
+ansible-galaxy collection list
+```
+
+List installed collections.
+
+
